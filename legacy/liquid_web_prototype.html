@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Liquid Visualizer</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; font-family: system-ui, sans-serif; color: #cde; }
+  #liquid { position: absolute; inset: 0; filter: url(#goo); }
+  #ui { position: absolute; top: 8px; left: 8px; background: #0008; padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 1.7; }
+  #ui label { display: block; }
+  #ui input[type=range] { vertical-align: middle; width: 120px; }
+  #hint { opacity: .7; font-size: 12px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0">
+  <filter id="goo" x="0" y="0" width="100%" height="100%">
+    <feGaussianBlur stdDeviation="7"/>
+    <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10"/>
+  </filter>
+</svg>
+<canvas id="liquid"></canvas>
+<div id="ui">
+  <label>Gravity <input id="grav" type="range" min="-1500" max="1500" value="900"></label>
+  <label>Viscosity <input id="visc" type="range" min="0" max="0.5" step="0.01" value="0.05"></label>
+  <label>Stiffness <input id="stiff" type="range" min="0.2" max="3" step="0.1" value="1.2"></label>
+  <label>Particles <input id="count" type="range" min="200" max="3000" step="100" value="1200"></label>
+  <label><input id="tilt" type="checkbox"> Tilt gravity with mouse position</label>
+  <button id="reset">Reset</button>
+  <div id="hint">Drag: push liquid · Right-drag / Shift-drag: pour in · Arrow keys: rotate gravity</div>
+</div>
+<script>
+const canvas = document.getElementById('liquid');
+const ctx = canvas.getContext('2d');
+const $ = id => document.getElementById(id);
+
+const H = 16;                 // interaction radius (px)
+const REST = 6;               // rest density
+const K_NEAR = 3;
+let W, Hh, N = 0;
+let px, py, vx, vy, ox, oy;   // positions, velocities, previous positions
+let gAngle = Math.PI / 2;     // gravity direction (down)
+const mouse = { x: 0, y: 0, px: 0, py: 0, down: false, pour: false };
+
+function resize() {
+  W = canvas.width = innerWidth;
+  Hh = canvas.height = innerHeight;
+}
+addEventListener('resize', resize);
+resize();
+
+function reset() {
+  N = +$('count').value;
+  px = new Float32Array(N); py = new Float32Array(N);
+  vx = new Float32Array(N); vy = new Float32Array(N);
+  ox = new Float32Array(N); oy = new Float32Array(N);
+  const cols = Math.floor(Math.sqrt(N * W / Hh * 0.5));
+  const sp = 9;
+  for (let i = 0; i < N; i++) {
+    px[i] = W * 0.3 + (i % cols) * sp + Math.random();
+    py[i] = Hh * 0.3 + Math.floor(i / cols) * sp;
+  }
+}
+$('reset').onclick = reset;
+$('count').onchange = reset;
+
+// spatial grid
+let gw, gh, head, next;
+function buildGrid() {
+  gw = Math.ceil(W / H) + 1; gh = Math.ceil(Hh / H) + 1;
+  if (!head || head.length !== gw * gh) head = new Int32Array(gw * gh);
+  if (!next || next.length !== N) next = new Int32Array(N);
+  head.fill(-1);
+  for (let i = 0; i < N; i++) {
+    const c = Math.max(0, Math.min(gw - 1, (px[i] / H) | 0)) +
+              Math.max(0, Math.min(gh - 1, (py[i] / H) | 0)) * gw;
+    next[i] = head[c]; head[c] = i;
+  }
+}
+
+function step(dt) {
+  const grav = +$('grav').value, visc = +$('visc').value, k = +$('stiff').value;
+  const gx = Math.cos(gAngle) * grav, gy = Math.sin(gAngle) * grav;
+
+  for (let i = 0; i < N; i++) {
+    vx[i] += gx * dt; vy[i] += gy * dt;
+  }
+
+  // mouse push / pour
+  if (mouse.down && !mouse.pour) {
+    const mvx = (mouse.x - mouse.px) / dt, mvy = (mouse.y - mouse.py) / dt;
+    for (let i = 0; i < N; i++) {
+      const dx = px[i] - mouse.x, dy = py[i] - mouse.y, d2 = dx * dx + dy * dy;
+      if (d2 < 3600) { const f = 1 - Math.sqrt(d2) / 60; vx[i] += (mvx * 0.5 + dx * 8) * f * dt * 6; vy[i] += (mvy * 0.5 + dy * 8) * f * dt * 6; }
+    }
+  } else if (mouse.down && mouse.pour) {
+    for (let i = 0; i < 8; i++) {
+      const j = (Math.random() * N) | 0;
+      px[j] = mouse.x + (Math.random() - .5) * 20; py[j] = mouse.y + (Math.random() - .5) * 20;
+      vx[j] = (Math.random() - .5) * 50; vy[j] = 100;
+    }
+  }
+  mouse.px = mouse.x; mouse.py = mouse.y;
+
+  // viscosity (pairwise velocity smoothing)
+  buildGrid();
+  if (visc > 0) applyPairs((i, j, q) => {
+    const dx = px[j] - px[i], dy = py[j] - py[i], d = Math.hypot(dx, dy) || 1e-6;
+    const u = ((vx[i] - vx[j]) * dx + (vy[i] - vy[j]) * dy) / d;
+    if (u > 0) {
+      const I = dt * (1 - q) * visc * u * 0.5 * 0.5, ix = I * dx / d, iy = I * dy / d;
+      vx[i] -= ix; vy[i] -= iy; vx[j] += ix; vy[j] += iy;
+    }
+  });
+
+  for (let i = 0; i < N; i++) {
+    ox[i] = px[i]; oy[i] = py[i];
+    px[i] += vx[i] * dt; py[i] += vy[i] * dt;
+  }
+
+  // double density relaxation
+  buildGrid();
+  const dd = dt * dt, kp = 40 * k, kn = 40 * K_NEAR * k;
+  const rho = new Float32Array(N), rhoN = new Float32Array(N);
+  applyPairs((i, j, q) => {
+    const a = (1 - q) * (1 - q), b = a * (1 - q);
+    rho[i] += a; rho[j] += a; rhoN[i] += b; rhoN[j] += b;
+  });
+  const dispX = new Float32Array(N), dispY = new Float32Array(N);
+  const P = new Float32Array(N), PN = new Float32Array(N);
+  for (let i = 0; i < N; i++) { P[i] = kp * (rho[i] - REST * 0.4); PN[i] = kn * rhoN[i]; }
+  applyPairs((i, j, q) => {
+    const dx = px[j] - px[i], dy = py[j] - py[i], d = Math.hypot(dx, dy) || 1e-6;
+    const D = dd * ((P[i] + P[j]) * 0.5 * (1 - q) + (PN[i] + PN[j]) * 0.5 * (1 - q) * (1 - q));
+    const ux = D * dx / d * 0.5, uy = D * dy / d * 0.5;
+    dispX[i] -= ux; dispY[i] -= uy; dispX[j] += ux; dispY[j] += uy;
+  });
+
+  const m = 6;
+  for (let i = 0; i < N; i++) {
+    px[i] += dispX[i]; py[i] += dispY[i];
+    // walls
+    if (px[i] < m) { px[i] = m; } else if (px[i] > W - m) { px[i] = W - m; }
+    if (py[i] < m) { py[i] = m; } else if (py[i] > Hh - m) { py[i] = Hh - m; }
+    vx[i] = (px[i] - ox[i]) / dt; vy[i] = (py[i] - oy[i]) / dt;
+    const s = Math.hypot(vx[i], vy[i]);
+    if (s > 900) { vx[i] *= 900 / s; vy[i] *= 900 / s; }
+  }
+}
+
+function applyPairs(fn) {
+  for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
+    for (let i = head[cx + cy * gw]; i !== -1; i = next[i]) {
+      for (let ny = cy; ny <= cy + 1 && ny < gh; ny++) {
+        for (let nx = cx - 1; nx <= cx + 1; nx++) {
+          if (nx < 0 || nx >= gw || (ny === cy && nx < cx)) continue;
+          for (let j = head[nx + ny * gw]; j !== -1; j = next[j]) {
+            if (j <= i && ny === cy && nx === cx) continue;
+            const dx = px[j] - px[i], dy = py[j] - py[i], d2 = dx * dx + dy * dy;
+            if (d2 < H * H) fn(i, j, Math.sqrt(d2) / H);
+          }
+        }
+      }
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, Hh);
+  for (let i = 0; i < N; i++) {
+    const s = Math.min(1, Math.hypot(vx[i], vy[i]) / 400);
+    ctx.fillStyle = `rgb(${40 + 180 * s | 0},${120 + 120 * s | 0},255)`;
+    ctx.beginPath(); ctx.arc(px[i], py[i], 7, 0, 6.2832); ctx.fill();
+  }
+}
+
+let last = performance.now();
+function frame(t) {
+  const frameDt = Math.min(0.033, (t - last) / 1000); last = t;
+  if ($('tilt').checked) gAngle = Math.atan2(mouse.y - Hh / 2, mouse.x - W / 2);
+  const sub = 2;
+  for (let s = 0; s < sub; s++) step(frameDt / sub || 0.008);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('pointerdown', e => {
+  if (e.target.closest('#ui')) return;
+  mouse.down = true; mouse.pour = e.button === 2 || e.shiftKey;
+  mouse.x = mouse.px = e.clientX; mouse.y = mouse.py = e.clientY;
+});
+addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+addEventListener('pointerup', () => mouse.down = false);
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') gAngle -= 0.15;
+  if (e.key === 'ArrowRight') gAngle += 0.15;
+});
+
+reset();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

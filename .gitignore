@@ -1,0 +1,41 @@
+# Generated screensavers and compiler output
+/build/
+*.scr
+*.exe
+*.o
+*.obj
+*.pdb
+*.ilk
+
+# Captures can contain desktop or system information
+/shots/
+*.bmp
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.webm
+*.mp4
+
+# Local editor settings and Windows metadata
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+desktop.ini
+
+# Local configuration, credentials, and diagnostics
+.env
+.env.*
+*.local
+*.log
+*.dmp
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
