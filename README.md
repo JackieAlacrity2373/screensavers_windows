@@ -77,6 +77,38 @@ right neighbors differ. The growing pattern displays 256 generations with
 empty cells beyond its edges, then fades and restarts. On portrait screens,
 the pattern turns sideways to use the available space.
 
+## Rule 90 Pyramid
+
+A rotating square-based pyramid displays the Rule 90 pattern on each of its
+four triangular faces. The faces use the same computed generations as Rule 90;
+the smaller triangles are a flat pattern on the faces, not separate 3D solids.
+
+## Rule 110
+
+Another elementary automaton grows from a seeded row. Rule 110's neighborhood
+table produces interlocking moving structures; the 256-row display fades and
+restarts after it fills. Cells outside the row are treated as empty.
+
+## Conway's Game of Life
+
+Glider guns and gliders evolve using Conway's birth and survival rules.
+The rectangular grid wraps at its edges and fades back to its initial state
+every two minutes.
+
+## Cyclic Automata
+
+Cells have 12 cyclic states. A cell advances when at least one of its eight
+neighbors has the next state, producing moving color waves. The grid wraps at
+its edges; the simulation advances briefly before the first frame so the
+waves are already forming. A softened blue, teal, and violet gradient
+interpolates between generations at one generation per second.
+
+## Lenia
+
+A continuous-valued cellular automaton uses a ring-shaped neighborhood kernel
+and a smooth growth function to produce soft evolving forms. Its grid wraps
+at the edges and fades back to its seeded state every 150 seconds.
+
 ## Crystal Bloom
 
 Four-, six- and eightfold crystal branches grow and cool from pale aqua to
