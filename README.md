@@ -1,5 +1,29 @@
 # Visualizer screensavers
 
+A collection of animated mathematical, cosmic and liquid visualizers for
+Windows, rendered with OpenGL 4.5.
+
+## Gallery
+
+These are still frames from the screensavers; the real visualizations animate.
+The Desktop Black Hole preview uses a synthetic desktop, and File Galaxy uses
+the included sample file tree.
+
+| | | |
+|---|---|---|
+| ![Liquid simulation](docs/previews/liquid.jpg)<br>[Liquid](#liquid) | ![Mandelbrot zoom](docs/previews/mandelbrot.jpg)<br>[Mandelbrot Zoom](#mandelbrot-zoom) | ![Julia set](docs/previews/julia.jpg)<br>[Julia Set](#julia-set) |
+| ![Julia zoom](docs/previews/julia_zoom.jpg)<br>[Julia Zoom](#julia-zoom) | ![Multibrot fractal](docs/previews/multibrot.jpg)<br>[Multibrot Morph](#multibrot-morph) | ![Newton fractal](docs/previews/nova.jpg)<br>[Nova Newton Fractal](#nova-newton-fractal) |
+| ![Phoenix fractal](docs/previews/phoenix.jpg)<br>[Phoenix Fractal](#phoenix-fractal) | ![Strange attractor](docs/previews/attractor.jpg)<br>[Strange Attractor](#strange-attractor) | ![Prime spirals](docs/previews/prime_spiral.jpg)<br>[Prime Spirals](#prime-spirals) |
+| ![Aurora curtains](docs/previews/aurora.jpg)<br>[Aurora Curtains](#aurora-curtains) | ![Gravitational dance](docs/previews/gravitational_dance.jpg)<br>[Gravitational Dance](#gravitational-dance) | ![Three body simulation](docs/previews/three_body.jpg)<br>[Three Body](#three-body) |
+| ![Crystal bloom](docs/previews/crystal_bloom.jpg)<br>[Crystal Bloom](#crystal-bloom) | ![File galaxy](docs/previews/galaxy.jpg)<br>[File Galaxy](#file-galaxy) | ![Desktop black hole with a synthetic desktop](docs/previews/blackhole.jpg)<br>[Desktop Black Hole](#desktop-black-hole) |
+| ![Rule 90](docs/previews/rule90.jpg)<br>[Rule 90](#rule-90) | ![Rule 90 pyramid](docs/previews/rule90_pyramid.jpg)<br>[Rule 90 Pyramid](#rule-90-pyramid) | ![Rule 110](docs/previews/rule110.jpg)<br>[Rule 110](#rule-110) |
+| ![Conway's Game of Life](docs/previews/life.jpg)<br>[Conway's Game of Life](#conways-game-of-life) | ![Cyclic automata](docs/previews/cyclic_automata.jpg)<br>[Cyclic Automata](#cyclic-automata) | ![Lenia](docs/previews/lenia.jpg)<br>[Lenia](#lenia) |
+| ![Reaction diffusion](docs/previews/reactiondiffusion.jpg)<br>[Reaction Diffusion](#reaction-diffusion) | | |
+
+Use [Visualizer Carousel](#visualizer-carousel) to cycle through them.
+
+## Build and install
+
 Run `.\build.ps1` with MinGW GCC on the PATH. The independent
 `.scr` files are written to `build`. Right-click a screensaver and choose
 **Install**; reinstall it after rebuilding. Each screensaver also supports
@@ -29,10 +53,16 @@ File Galaxy scans accessible drives when selected, as described below, and
 starts a new scan if selected again.
 The carousel does not support the `/shot` test mode; individual savers do.
 
-Generated binaries, captures, local editor settings, and common credential
-files are ignored by Git. Ignore rules cannot detect personal data inside
+Generated binaries, captures outside the curated preview gallery, local editor
+settings, and common credential files are ignored by Git. Ignore rules cannot detect personal data inside
 other files, so review staged files before publishing. Previously staged or
 tracked files remain tracked even after an ignore rule is added.
+
+## Liquid
+
+A particle-and-grid liquid simulation sloshes under a slowly changing gravity
+direction. GPU compute shaders model pressure and viscosity and draw a
+smooth, colorful liquid surface.
 
 ## Mandelbrot Zoom
 
@@ -56,11 +86,26 @@ This separate saver freezes the Julia shape at the original animation's
 in-and-out cycle. Its coloring brings out detail at deeper zooms, and it uses
 half-resolution rendering and color averaging.
 
+## Multibrot Morph
+
+A Multibrot set changes shape as the exponent in `z → z^p + c` glides
+between 2 and 5, with a blue, teal and gold coloring.
+
+## Nova Newton Fractal
+
+A Newton-style fractal changes as a complex relaxation factor moves. Colors
+show the root approached by each point and how quickly it converges.
+
 ## Phoenix Fractal
 
 The fractal and its view reverse together near the first appearance of dark
 interior regions. The animation pauses briefly at that point before retracing
 its path.
+
+## Strange Attractor
+
+Millions of points trace a slowly morphing Clifford attractor. A fading GPU
+density map reveals its fine, intertwined curves.
 
 ## Aurora Curtains
 

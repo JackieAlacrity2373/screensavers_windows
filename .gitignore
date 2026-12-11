@@ -17,6 +17,8 @@
 *.gif
 *.webm
 *.mp4
+# Only intentionally prepared, synthetic documentation previews may be committed.
+!/docs/previews/*.jpg
 
 # Local editor settings and Windows metadata
 .vs/
