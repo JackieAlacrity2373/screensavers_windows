@@ -86,7 +86,7 @@ struct Carousel : Viz {
     void prepare(bool capture) override {
         findVisualizers();
         if (capture && std::any_of(entries.begin(), entries.end(),
-                                   [](const Entry& entry) { return entry.name == L"blackhole.scr"; }))
+                                   [](const Entry& entry) { return carousel::needsDesktop(entry.name); }))
             shareDesktop();
     }
 
@@ -130,7 +130,7 @@ struct Carousel : Viz {
         if (!stopEvent || GetLastError() == ERROR_ALREADY_EXISTS) carouselError("Could not create a stop event.");
         const Entry& entry = entries[index];
         std::wstring event(eventName.begin(), eventName.end());
-        std::string desktop = entry.name == L"blackhole.scr" && !desktopName.empty() ? desktopName : "-";
+        std::string desktop = carousel::needsDesktop(entry.name) && !desktopName.empty() ? desktopName : "-";
         std::wstring mapping(desktop.begin(), desktop.end());
         std::wstring command = L"\"" + entry.path + L"\" /p " +
             std::to_wstring(reinterpret_cast<UINT_PTR>(parent)) + L" /carousel-child " + event + L" " + mapping;

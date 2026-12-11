@@ -97,7 +97,7 @@ int wmain(int argc, wchar_t** argv) {
     assert(visualizer);
     GetWindowThreadProcessId(visualizer, &pid);
     assert(PostMessageW(carousel, WM_KEYDOWN, VK_LEFT, 0));
-    visualizer = waitChild(carousel, pid, L"three_body.scr");
+    visualizer = waitChild(carousel, pid, L"wave_interference.scr");
     assert(visualizer);
     GetWindowThreadProcessId(visualizer, &pid);
     assert(PostMessageW(carousel, 0x8001, pid, 0));
@@ -143,20 +143,23 @@ int wmain(int argc, wchar_t** argv) {
     assert(stop && GetLastError() != ERROR_ALREADY_EXISTS);
     std::wstring directory = argv[1];
     directory.resize(directory.find_last_of(L'\\') + 1);
-    std::wstring blackhole = directory + L"blackhole.scr";
-    command = L"\"" + blackhole + L"\" /p " +
-              std::to_wstring(reinterpret_cast<UINT_PTR>(parent)) +
-              L" /carousel-child " + eventName + L" " + mappingName;
-    process = {};
-    assert(CreateProcessW(blackhole.c_str(), &command[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process));
-    CloseHandle(process.hThread);
-    assert(waitChild(parent, 0, L"blackhole.scr"));
-    assert(WaitForSingleObject(process.hProcess, 0) == WAIT_TIMEOUT);
-    assert(SetEvent(stop));
-    assert(WaitForSingleObject(process.hProcess, 20000) == WAIT_OBJECT_0);
-    DWORD exitCode;
-    assert(GetExitCodeProcess(process.hProcess, &exitCode) && exitCode == 0);
-    CloseHandle(process.hProcess);
+    for (const wchar_t* name : {L"blackhole.scr", L"penrose.scr", L"hexagon_frost.scr"}) {
+        std::wstring executable = directory + name;
+        command = L"\"" + executable + L"\" /p " +
+                  std::to_wstring(reinterpret_cast<UINT_PTR>(parent)) +
+                  L" /carousel-child " + eventName + L" " + mappingName;
+        process = {};
+        assert(CreateProcessW(executable.c_str(), &command[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process));
+        CloseHandle(process.hThread);
+        assert(waitChild(parent, 0, name));
+        assert(WaitForSingleObject(process.hProcess, 0) == WAIT_TIMEOUT);
+        assert(SetEvent(stop));
+        assert(WaitForSingleObject(process.hProcess, 20000) == WAIT_OBJECT_0);
+        DWORD exitCode;
+        assert(GetExitCodeProcess(process.hProcess, &exitCode) && exitCode == 0);
+        CloseHandle(process.hProcess);
+        assert(ResetEvent(stop));
+    }
     CloseHandle(stop);
     CloseHandle(mapping);
     DestroyWindow(parent);

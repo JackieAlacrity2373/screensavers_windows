@@ -9,38 +9,12 @@
 const char* g_vizName = "Desktop Black Hole";
 
 namespace {
-std::vector<unsigned char> desktop;
-int desktopX = 0, desktopY = 0, desktopWidth = 0, desktopHeight = 0;
+DesktopSnapshot desktop;
 bool captured = false;
 
 [[noreturn]] void captureError(const char* message) {
     MessageBoxA(nullptr, message, g_vizName, MB_OK | MB_ICONERROR);
     ExitProcess(1);
-}
-
-void makePreview() {
-    desktopWidth = 1024;
-    desktopHeight = 576;
-    desktop.resize((size_t)desktopWidth * desktopHeight * 4);
-    for (int y = 0; y < desktopHeight; ++y) {
-        for (int x = 0; x < desktopWidth; ++x) {
-            const size_t i = ((size_t)y * desktopWidth + x) * 4;
-            bool window = x > 140 && x < 820 && y > 95 && y < 470;
-            bool stripe = window && ((y - 110) / 30) % 2 == 0;
-            desktop[i] = (unsigned char)(window ? (stripe ? 140 : 120) : 95 + y / 16);
-            desktop[i + 1] = (unsigned char)(window ? (stripe ? 100 : 75) : 40 + x / 24);
-            desktop[i + 2] = (unsigned char)(window ? (stripe ? 60 : 40) : 20 + x / 36);
-            desktop[i + 3] = 255;
-        }
-    }
-}
-
-void captureDesktop() {
-    DesktopSnapshot snapshot = captureDesktopSnapshot();
-    desktopX = snapshot.x; desktopY = snapshot.y;
-    desktopWidth = snapshot.width; desktopHeight = snapshot.height;
-    desktop = std::move(snapshot.pixels);
-    captured = true;
 }
 
 uint64_t motionSeed() {
@@ -56,16 +30,13 @@ struct BlackHole : FragViz {
     BlackHoleMotion motion{motionSeed()};
 
     void prepare(bool capture) override {
-        if (capture) captureDesktop();
-        else makePreview();
+        desktop = capture ? captureDesktopSnapshot() : previewDesktopSnapshot();
+        captured = capture;
     }
     void prepareCarousel(const std::string& name) override {
-        if (name.empty()) { makePreview(); return; }
+        if (name.empty()) { prepare(false); return; }
         enableDesktopDpiAwareness();
-        DesktopSnapshot snapshot = readDesktopSnapshot(name);
-        desktopX = snapshot.x; desktopY = snapshot.y;
-        desktopWidth = snapshot.width; desktopHeight = snapshot.height;
-        desktop = std::move(snapshot.pixels);
+        desktop = readDesktopSnapshot(name);
         captured = true;
     }
 
@@ -100,11 +71,11 @@ void main() {
         FragViz::init();
         GLint maxSize = 0;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
-        if (desktopWidth > maxSize || desktopHeight > maxSize)
+        if (desktop.width > maxSize || desktop.height > maxSize)
             captureError("The desktop is larger than the GPU's maximum texture size.");
         glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D, texture);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, desktopWidth, desktopHeight, 0, GL_BGRA, GL_UNSIGNED_BYTE, desktop.data());
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, desktop.width, desktop.height, 0, GL_BGRA, GL_UNSIGNED_BYTE, desktop.pixels.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -116,21 +87,11 @@ void main() {
     }
 
     void setUniforms(double t, int w, int h) override {
-        float x = 0, y = 0, width = 1, height = 1;
-        if (captured) {
-            HWND window = WindowFromDC(wglGetCurrentDC());
-            POINT origin = {0, 0};
-            if (!window || !ClientToScreen(window, &origin))
-                captureError("Could not locate the screensaver window on the desktop.");
-            x = float(origin.x - desktopX) / desktopWidth;
-            y = float(origin.y - desktopY) / desktopHeight;
-            width = float(w) / desktopWidth;
-            height = float(h) / desktopHeight;
-        }
+        auto region = desktopRegionForWindow(desktop, captured, w, h);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);
         glUniform1i(glGetUniformLocation(prog, "desktopImage"), 0);
-        glUniform4f(glGetUniformLocation(prog, "desktopRegion"), x, y, width, height);
+        glUniform4fv(glGetUniformLocation(prog, "desktopRegion"), 1, region.data());
         glUniform2f(glGetUniformLocation(prog, "res"), (float)w, (float)h);
         BlackHoleFrame state = motion.advance(t, w, h);
         glUniform2f(glGetUniformLocation(prog, "center"), float(state.x / w), float(state.y / h));

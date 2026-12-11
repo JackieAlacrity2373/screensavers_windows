@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -9,6 +10,25 @@ struct DesktopSnapshot {
     int x = 0, y = 0, width = 0, height = 0;
     std::vector<unsigned char> pixels;
 };
+
+inline DesktopSnapshot previewDesktopSnapshot() {
+    DesktopSnapshot result;
+    result.width = 1024;
+    result.height = 576;
+    result.pixels.resize((size_t)result.width * result.height * 4);
+    for (int y = 0; y < result.height; ++y) {
+        for (int x = 0; x < result.width; ++x) {
+            size_t i = ((size_t)y * result.width + x) * 4;
+            bool window = x > 140 && x < 820 && y > 95 && y < 470;
+            bool stripe = window && ((y - 110) / 30) % 2 == 0;
+            result.pixels[i] = (unsigned char)(window ? (stripe ? 140 : 120) : 95 + y / 16);
+            result.pixels[i + 1] = (unsigned char)(window ? (stripe ? 100 : 75) : 40 + x / 24);
+            result.pixels[i + 2] = (unsigned char)(window ? (stripe ? 60 : 40) : 20 + x / 36);
+            result.pixels[i + 3] = 255;
+        }
+    }
+    return result;
+}
 
 [[noreturn]] inline void desktopSnapshotError(const char* message) {
     OutputDebugStringA(message);
@@ -58,6 +78,16 @@ inline DesktopSnapshot captureDesktopSnapshot() {
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
     return result;
+}
+
+inline std::array<float, 4> desktopRegionForWindow(const DesktopSnapshot& desktop, bool captured, int w, int h) {
+    if (!captured) return {0, 0, 1, 1};
+    HWND window = WindowFromDC(wglGetCurrentDC());
+    POINT origin = {0, 0};
+    if (!window || !ClientToScreen(window, &origin))
+        desktopSnapshotError("Could not locate the screensaver window on the desktop.");
+    return {float(origin.x - desktop.x) / desktop.width, float(origin.y - desktop.y) / desktop.height,
+            float(w) / desktop.width, float(h) / desktop.height};
 }
 
 struct DesktopSnapshotHeader { int x, y, width, height; };

@@ -10,5 +10,11 @@ int main() {
     assert(carousel::duration(L"rule90.scr") == 27.4);
     assert(carousel::duration(L"rule110.scr") == 28.2);
     assert(carousel::duration(L"lenia.scr") == 150.0);
+    assert(carousel::duration(L"penrose.scr") == 60.0);
+    assert(carousel::duration(L"hexagon_frost.scr") == 60.0);
+    assert(carousel::needsDesktop(L"blackhole.scr"));
+    assert(carousel::needsDesktop(L"penrose.scr"));
+    assert(carousel::needsDesktop(L"hexagon_frost.scr"));
+    assert(!carousel::needsDesktop(L"liquid.scr"));
     assert(carousel::duration(L"unknown.scr") == 120.0);
 }
