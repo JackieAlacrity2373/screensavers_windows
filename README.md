@@ -5,6 +5,30 @@ Run `.\build.ps1` with MinGW GCC on the PATH. The independent
 **Install**; reinstall it after rebuilding. Each screensaver also supports
 `/w` for a windowed test and `/p <window-handle>` for the Windows preview.
 
+## Visualizer Carousel
+
+Install `carousel.scr` to cycle through the other `.scr` files in the same
+directory. Keep those files together and rebuild all of them after updating.
+Monitors start at different visualizers when enough are available and advance
+independently.
+Left and right arrows move every monitor backward or forward. Escape closes
+the carousel, including in windowed and preview modes; other keys and mouse
+movement exit the fullscreen screensaver.
+
+The carousel advances at the zoom reversal for Julia, Julia Zoom, Mandelbrot
+and Prime Spirals, after Phoenix's turnaround pause, or when Rule 90, Rule 110,
+Life or Lenia restart. Reaction Diffusion can also advance when it settles and
+restarts. Visualizers without an earlier endpoint use two minutes; Reaction
+Diffusion also has a two-minute carousel fallback. The standalone savers retain
+their original cycles.
+
+If Desktop Black Hole is present, the carousel captures the virtual desktop
+once before its windows appear. This snapshot is shared only in memory with
+that visualizer and is not saved or uploaded. Windows previews use a synthetic image.
+File Galaxy scans accessible drives when selected, as described below, and
+starts a new scan if selected again.
+The carousel does not support the `/shot` test mode; individual savers do.
+
 Generated binaries, captures, local editor settings, and common credential
 files are ignored by Git. Ignore rules cannot detect personal data inside
 other files, so review staged files before publishing. Previously staged or
@@ -87,7 +111,8 @@ the smaller triangles are a flat pattern on the faces, not separate 3D solids.
 
 Another elementary automaton grows from a seeded row. Rule 110's neighborhood
 table produces interlocking moving structures; the 256-row display fades and
-restarts after it fills. Cells outside the row are treated as empty.
+restarts after it fills. Cells outside the row are treated as empty. Rule 90
+and Rule 110 share the same elementary-automaton generation code.
 
 ## Conway's Game of Life
 

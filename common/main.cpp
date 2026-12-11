@@ -67,6 +67,26 @@ static const char* g_shotFile = nullptr;
 static double g_shotSeconds = 3;
 static bool g_glLoaded = false;
 static bool g_quit = false;
+static HANDLE g_carouselStop = nullptr;
+static bool g_carouselChild = false;
+static std::string g_carouselDesktop;
+
+static void matchParentDpiAwareness(HWND parent) {
+    HMODULE user = GetModuleHandleW(L"user32.dll");
+    using GetWindowContext = HANDLE(WINAPI*)(HWND);
+    using GetThreadContext = HANDLE(WINAPI*)();
+    using SetContext = BOOL(WINAPI*)(HANDLE);
+    using EqualContexts = BOOL(WINAPI*)(HANDLE, HANDLE);
+    auto getWindow = (GetWindowContext)GetProcAddress(user, "GetWindowDpiAwarenessContext");
+    auto getThread = (GetThreadContext)GetProcAddress(user, "GetThreadDpiAwarenessContext");
+    auto set = (SetContext)GetProcAddress(user, "SetProcessDpiAwarenessContext");
+    auto equal = (EqualContexts)GetProcAddress(user, "AreDpiAwarenessContextsEqual");
+    if (!getWindow || !getThread || !set || !equal) return;
+    HANDLE context = getWindow(parent);
+    if (!context && !IsWindow(parent)) ExitProcess(0);
+    if (!context || (!set(context) && !equal(getThread(), context)))
+        fail("Carousel error", "Could not match the parent window's DPI awareness.");
+}
 
 struct Win { HWND hwnd; HDC dc; HGLRC rc; Viz* viz; int w, h; };
 static std::vector<Win> g_wins;
@@ -96,20 +116,49 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if ((wp & 0xFFF0) == SC_SCREENSAVE || (wp & 0xFFF0) == SC_MONITORPOWER) return 0;
         break;
     case WM_SETCURSOR:
+        if (g_carouselChild && SendMessageA(g_parent, m, wp, lp)) return TRUE;
         if (g_mode == RUN) { SetCursor(nullptr); return TRUE; }
         break;
     case WM_KEYDOWN:
-        if (interactiveExit || (g_mode == WINDOWED && wp == VK_ESCAPE)) g_quit = true;
+        if (g_carouselChild) {
+            if (!PostMessageA(g_parent, m, wp, lp)) {
+                if (IsWindow(g_parent)) fail("Carousel error", "Could not forward keyboard input to the parent.");
+                g_quit = true;
+            }
+            return 0;
+        }
+        if (wp == VK_ESCAPE) {
+            g_quit = true;
+            return 0;
+        }
+        if (wp == VK_LEFT || wp == VK_RIGHT) {
+            bool handled = false;
+            for (auto& w : g_wins) {
+                if (w.viz->navigate(wp == VK_RIGHT ? 1 : -1)) handled = true;
+            }
+            if (handled) return 0;
+        }
+        if (interactiveExit) g_quit = true;
         return 0;
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
+        if (g_carouselChild) { PostMessageA(g_parent, m, wp, lp); return 0; }
         if (interactiveExit) g_quit = true;
         return 0;
     case WM_MOUSEMOVE:
+        if (g_carouselChild) { PostMessageA(g_parent, m, wp, lp); return 0; }
         if (interactiveExit && g_haveMouse) {
             POINT p;
             if (!GetCursorPos(&p)) fail("Mouse error", "Could not read the cursor position.");
             if (abs(p.x - g_initialMouse.x) > 8 || abs(p.y - g_initialMouse.y) > 8) g_quit = true;
         }
+        return 0;
+    case carouselCompleteMessage:
+        for (auto& w : g_wins)
+            if (w.hwnd == h) w.viz->childComplete((unsigned long)wp);
+        return 0;
+    case carouselStartedMessage:
+        for (auto& w : g_wins)
+            if (w.hwnd == h) w.viz->childStarted((unsigned long)wp);
         return 0;
     case WM_DESTROY:
         if (g_mode == WINDOWED) g_quit = true;
@@ -196,6 +245,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         g_mode = PREVIEW;
         std::string v = !inlineVal.empty() ? inlineVal : (args.size() > 1 ? args[1] : "0");
         g_parent = (HWND)(UINT_PTR)_strtoui64(v.c_str(), nullptr, 10);
+        if (args.size() >= 5 && args[2] == "/carousel-child") {
+            g_carouselChild = true;
+            matchParentDpiAwareness(g_parent);
+            g_carouselStop = OpenEventA(SYNCHRONIZE, FALSE, args[3].c_str());
+            if (!g_carouselStop) fail("Carousel error", "Could not open the child stop event.");
+            if (args[4] != "-") g_carouselDesktop = args[4];
+        }
     } else if (flag == "/w") g_mode = WINDOWED;
     else if (a0 == "/shot") {
         g_mode = SHOT;
@@ -204,7 +260,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     }
 
     Viz* preparation = createViz();
-    preparation->prepare(g_mode == RUN || g_mode == WINDOWED);
+    if (g_mode == SHOT && !preparation->supportsScreenshot())
+        fail("Screenshot error", "This screensaver does not support /shot.");
+    if (g_carouselChild) preparation->prepareCarousel(g_carouselDesktop);
+    else preparation->prepare(g_mode == RUN || g_mode == WINDOWED);
     delete preparation;
 
     if (g_mode == PREVIEW) {
@@ -222,24 +281,45 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
     g_mouseReadyAt = GetTickCount64() + 1500;
     LARGE_INTEGER freq, start; QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&start);
+    if (g_carouselChild && !PostMessageA(g_parent, carouselStartedMessage, GetCurrentProcessId(), 0) && IsWindow(g_parent))
+        fail("Carousel error", "Could not report startup to the parent.");
+    bool completionSent = false;
     while (!g_quit) {
+        if (g_carouselStop) {
+            DWORD status = WaitForSingleObject(g_carouselStop, 0);
+            if (status == WAIT_OBJECT_0) break;
+            if (status == WAIT_FAILED) fail("Carousel error", "Could not check the child stop event.");
+        }
         initializeMousePosition();
         MSG msg;
         while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) g_quit = true;
             TranslateMessage(&msg); DispatchMessageA(&msg);
         }
+        if (g_quit) break;
         if (g_mode == PREVIEW && !IsWindow(g_parent)) break;
+        if (g_carouselChild && !g_wins.empty()) {
+            RECT parentRect, childRect;
+            if (GetClientRect(g_parent, &parentRect) && GetClientRect(g_wins[0].hwnd, &childRect) &&
+                (parentRect.right != childRect.right || parentRect.bottom != childRect.bottom))
+                MoveWindow(g_wins[0].hwnd, 0, 0, parentRect.right, parentRect.bottom, TRUE);
+        }
         LARGE_INTEGER now; QueryPerformanceCounter(&now);
         double t = double(now.QuadPart - start.QuadPart) / freq.QuadPart;
         for (auto& w : g_wins) {
             wglMakeCurrent(w.dc, w.rc);
             RECT r; GetClientRect(w.hwnd, &r);
             w.viz->frame(t, r.right, r.bottom);
+            if (g_carouselChild && !completionSent && w.viz->complete()) {
+                if (!PostMessageA(g_parent, carouselCompleteMessage, GetCurrentProcessId(), 0) && IsWindow(g_parent))
+                    fail("Carousel error", "Could not report completion to the parent.");
+                completionSent = true;
+            }
             if (g_mode == SHOT && t >= g_shotSeconds) { saveBMP(g_shotFile, r.right, r.bottom); g_quit = true; }
-            SwapBuffers(w.dc);
+            if (!w.viz->ownsPresentation()) SwapBuffers(w.dc);
         }
     }
     for (auto& w : g_wins) { wglMakeCurrent(w.dc, w.rc); delete w.viz; wglMakeCurrent(nullptr, nullptr); wglDeleteContext(w.rc); }
+    if (g_carouselStop) CloseHandle(g_carouselStop);
     return 0;
 }

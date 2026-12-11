@@ -44,6 +44,8 @@ struct V : Viz {
     double cycleStart = 0, lastCheck = 0;
     std::vector<float> initial, sample;
     ReactionCycle cycle;
+    bool restarted = false;
+    bool complete() const override { return restarted; }
     void alloc(int w, int h) {
         // simulation runs at half resolution, upscaled with bilinear filtering
         W = std::max(64, w / 2); H = std::max(64, h / 2);
@@ -94,6 +96,7 @@ struct V : Viz {
             glBindTexture(GL_TEXTURE_2D, tex[cur]);
             glGetTexImage(GL_TEXTURE_2D, 0, GL_RG, GL_FLOAT, sample.data());
             if (cycle.observe(t, sample.data(), (size_t)W * H)) {
+                restarted = true;
                 for (GLuint texture : tex) {
                     glBindTexture(GL_TEXTURE_2D, texture);
                     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RG, GL_FLOAT, initial.data());

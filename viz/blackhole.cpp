@@ -1,5 +1,6 @@
 #include "common.h"
 #include "blackhole_motion.h"
+#include "desktop_snapshot.h"
 #include <windows.h>
 #include <cmath>
 #include <cstring>
@@ -35,42 +36,10 @@ void makePreview() {
 }
 
 void captureDesktop() {
-    using SetDpiContext = BOOL(WINAPI*)(HANDLE);
-    auto setDpiContext = (SetDpiContext)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext");
-    if (setDpiContext) setDpiContext((HANDLE)-4);
-    else SetProcessDPIAware();
-
-    desktopX = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    desktopY = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    desktopWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    desktopHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    if (desktopWidth <= 0 || desktopHeight <= 0 || desktopWidth > 16384 || desktopHeight > 16384)
-        captureError("The virtual desktop dimensions are not supported.");
-
-    HDC screen = GetDC(nullptr);
-    if (!screen) captureError("Could not access the desktop for capture.");
-    HDC memory = CreateCompatibleDC(screen);
-    if (!memory) captureError("Could not create a desktop capture context.");
-    BITMAPINFO info = {};
-    info.bmiHeader.biSize = sizeof(info.bmiHeader);
-    info.bmiHeader.biWidth = desktopWidth;
-    info.bmiHeader.biHeight = -desktopHeight;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    void* bits = nullptr;
-    HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!bitmap || !bits) captureError("Could not allocate the desktop capture.");
-    HGDIOBJ previous = SelectObject(memory, bitmap);
-    if (!previous || previous == HGDI_ERROR) captureError("Could not select the desktop capture bitmap.");
-    if (!BitBlt(memory, 0, 0, desktopWidth, desktopHeight, screen, desktopX, desktopY, SRCCOPY | CAPTUREBLT))
-        captureError("Could not capture the desktop.");
-    GdiFlush();
-    desktop.resize((size_t)desktopWidth * desktopHeight * 4);
-    std::memcpy(desktop.data(), bits, desktop.size());
-    SelectObject(memory, previous);
-    DeleteObject(bitmap);
-    DeleteDC(memory);
-    ReleaseDC(nullptr, screen);
+    DesktopSnapshot snapshot = captureDesktopSnapshot();
+    desktopX = snapshot.x; desktopY = snapshot.y;
+    desktopWidth = snapshot.width; desktopHeight = snapshot.height;
+    desktop = std::move(snapshot.pixels);
     captured = true;
 }
 
@@ -89,6 +58,15 @@ struct BlackHole : FragViz {
     void prepare(bool capture) override {
         if (capture) captureDesktop();
         else makePreview();
+    }
+    void prepareCarousel(const std::string& name) override {
+        if (name.empty()) { makePreview(); return; }
+        enableDesktopDpiAwareness();
+        DesktopSnapshot snapshot = readDesktopSnapshot(name);
+        desktopX = snapshot.x; desktopY = snapshot.y;
+        desktopWidth = snapshot.width; desktopHeight = snapshot.height;
+        desktop = std::move(snapshot.pixels);
+        captured = true;
     }
 
     const char* fragmentSource() override { return R"(#version 450 core
