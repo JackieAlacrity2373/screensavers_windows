@@ -1,6 +1,6 @@
-#include "fractal.h"
+#include "filtered_fractal.h"
 const char* g_vizName = "Nova Newton Fractal";
-struct V : FractalViz {
+struct V : FilteredFractal<FractalViz> {
     V() { baseIter = 60; }
     void view(double t, double& x, double& y, double& s) override { x = 0; y = 0; s = 3.2 + 1.4 * std::sin(t * 0.07); }
     const char* body() override { return R"(
@@ -11,7 +11,7 @@ void main() {
     // Nova: z <- z - a * (z^3 - 1) / (3 z^2) + c, with a relaxation factor that orbits
     vec2 a = vec2(1.0 + 0.35 * cos(time * 0.13), 0.35 * sin(time * 0.17));
     int i = 0; vec2 prev;
-    for (; i < 80; i++) {
+    for (; i < 70; i++) {
         vec2 z2 = cmul(z, z), z3 = cmul(z2, z);
         prev = z;
         z = z - cmul(a, cdiv(z3 - vec2(1, 0), 3.0 * z2));

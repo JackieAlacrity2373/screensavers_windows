@@ -144,7 +144,7 @@ void main() {
 struct V : Viz {
     GLuint clear = 0, splat = 0, adv = 0, show = 0, vao = 0, parts = 0, dens = 0, vx = 0, vy = 0;
     int GW = 0, GH = 200, cells = 0;
-    static const int N = 70000;
+    static const int N = 65536;
     const float rho0 = 4.0f;
 
     GLuint ssbo(size_t bytes, const void* data) {
@@ -180,7 +180,7 @@ struct V : Viz {
         // gravity swings widely left/right so the liquid sloshes across the screen instead of pooling
         double ang = 1.5708 + 1.25 * std::sin(t * 0.33) + 0.45 * std::sin(t * 0.81 + 1.3);
         float gx = (float)(std::cos(ang) * 90.0), gy = (float)(std::sin(ang) * 90.0);
-        const int sub = 4; const float dt = 1.0f / 60.0f / sub;
+        const int sub = 3; const float dt = 1.0f / 60.0f / sub;
         const int groups = (N + 255) / 256;
         for (int s = 0; s < sub; s++) {
             glUseProgram(clear);

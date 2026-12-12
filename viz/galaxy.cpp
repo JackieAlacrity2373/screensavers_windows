@@ -1,5 +1,5 @@
 #include "common.h"
-#include "galaxy_scan.h"
+#include "galaxy_index.h"
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -12,6 +12,7 @@ struct SharedGalaxy {
     CRITICAL_SECTION lock;
     std::vector<std::vector<GalaxyStar>> drives;
     size_t remaining = 0, totalStars = 0;
+    bool indexProblem = false;
     uint64_t revision = 0;
     SharedGalaxy() { InitializeCriticalSection(&lock); }
 };
@@ -20,8 +21,10 @@ SharedGalaxy* shared = nullptr;
 
 struct ScanTask {
     SharedGalaxy* data;
-    std::wstring root;
-    size_t index, fileLimit, directoryLimit;
+    std::wstring root, indexPath;
+    GalaxyDrive drive;
+    size_t index, driveIndex, driveCount;
+    bool sample;
 };
 
 [[noreturn]] void galaxyError(const char* message) {
@@ -36,48 +39,60 @@ DWORD WINAPI scanThread(void* parameter) {
     DWORD oldMode = 0;
     if (!SetThreadErrorMode(SEM_FAILCRITICALERRORS, &oldMode))
         OutputDebugStringA("File Galaxy could not suppress drive error dialogs.\n");
-    GalaxyScanResult result = scanGalaxy({task->root}, task->fileLimit, task->directoryLimit, [data, &task](const std::vector<GalaxyStar>& batch) {
-        EnterCriticalSection(&data->lock);
-        auto& stars = data->drives[task->index];
-        stars.insert(stars.end(), batch.begin(), batch.end());
-        data->totalStars += batch.size();
-        ++data->revision;
-        LeaveCriticalSection(&data->lock);
-    });
-    char summary[256];
-    std::snprintf(summary, sizeof(summary),
-                  "File Galaxy scan: %zu files, %zu directories, %zu errors, %zu skipped directories, limit %s.\n",
-                  result.files, result.directories, result.errors, result.skippedDirectories,
-                  result.fileLimitReached ? "reached" : "not reached");
-    OutputDebugStringA(summary);
+    std::vector<GalaxyStar> stars;
+    bool indexProblem = false;
+    try {
+        if (task->sample) {
+            GalaxyScanResult result = scanGalaxy({task->root}, 60000, 50000, [&stars](const std::vector<GalaxyStar>& batch) {
+                stars.insert(stars.end(), batch.begin(), batch.end());
+            });
+            char summary[256];
+            std::snprintf(summary, sizeof(summary),
+                          "File Galaxy sample: %zu files, %zu directories, %zu errors, %zu skipped directories.\n",
+                          result.files, result.directories, result.errors, result.skippedDirectories);
+            OutputDebugStringA(summary);
+            colorGalaxyBySize(stars);
+        } else {
+            GalaxyIndexHeader header;
+            if (!loadGalaxyIndex(task->indexPath, task->drive, 7500, stars, header)) {
+                OutputDebugStringA("File Galaxy index is missing for a drive; run galaxy-index.exe.\n");
+                indexProblem = true;
+            } else if (header.errors || header.skippedDirectories)
+                OutputDebugStringA("File Galaxy index is partial; see the indexer's summary.\n");
+        }
+    } catch (const std::runtime_error& error) {
+        OutputDebugStringA(error.what());
+        OutputDebugStringA("\n");
+        stars.clear();
+        indexProblem = true;
+    }
+    layoutGalaxyStars(stars, task->drive.arm, task->driveIndex, task->driveCount);
     EnterCriticalSection(&data->lock);
-    colorGalaxyBySize(data->drives[task->index]);
+    data->totalStars += stars.size();
+    data->drives[task->index] = std::move(stars);
+    data->indexProblem = data->indexProblem || indexProblem;
     ++data->revision;
-    bool empty = --data->remaining == 0 && data->totalStars == 0;
+    bool finished = --data->remaining == 0;
+    bool empty = finished && data->totalStars == 0;
+    bool warn = finished && data->indexProblem && !empty;
     LeaveCriticalSection(&data->lock);
-    if (empty) galaxyError("File Galaxy could not find any accessible files to display.");
+    if (empty) galaxyError("File Galaxy found no stars. Run galaxy-index.exe to build the local index.");
+    if (warn && !std::getenv("VIZ_NO_DIALOG"))
+        MessageBoxA(nullptr, "Some drive indexes are missing or invalid. Run galaxy-index.exe to rebuild them.",
+                    g_vizName, MB_OK | MB_ICONWARNING);
     SetThreadErrorMode(oldMode, nullptr);
     return 0;
 }
 
-std::vector<std::wstring> scanRoots() {
+std::wstring sampleRoot() {
     DWORD needed = GetEnvironmentVariableW(L"LIQUID_GALAXY_ROOT", nullptr, 0);
     if (needed) {
         std::vector<wchar_t> value(needed);
         DWORD length = GetEnvironmentVariableW(L"LIQUID_GALAXY_ROOT", value.data(), needed);
         if (!length || length >= needed) galaxyError("Could not read the File Galaxy root override.");
-        return {std::wstring(value.data(), length)};
+        return std::wstring(value.data(), length);
     }
-    needed = GetLogicalDriveStringsW(0, nullptr);
-    if (!needed) galaxyError("Could not enumerate drives for File Galaxy.");
-    std::vector<wchar_t> drives(needed + 1);
-    DWORD length = GetLogicalDriveStringsW(static_cast<DWORD>(drives.size()), drives.data());
-    if (!length || length >= drives.size()) galaxyError("Could not enumerate drives for File Galaxy.");
-    std::vector<std::wstring> roots;
-    for (const wchar_t* p = drives.data(); *p; p += std::wcslen(p) + 1)
-        roots.emplace_back(p);
-    if (roots.empty()) galaxyError("No drives were found for File Galaxy.");
-    return roots;
+    return L"";
 }
 }
 
@@ -89,15 +104,35 @@ struct Galaxy : Viz {
 
     void prepare(bool) override {
         shared = new SharedGalaxy;
-        std::vector<std::wstring> roots = scanRoots();
-        shared->remaining = roots.size();
-        shared->drives.resize(roots.size());
-        for (size_t i = 0; i < roots.size(); ++i) {
-            std::unique_ptr<ScanTask> task(new ScanTask{shared, roots[i], i, 60000 / roots.size(), 50000 / roots.size()});
-            HANDLE worker = CreateThread(nullptr, 0, scanThread, task.get(), 0, nullptr);
-            if (!worker) galaxyError("Could not start the File Galaxy scan.");
-            task.release();
-            CloseHandle(worker);
+        std::wstring sample = sampleRoot();
+        try {
+            DWORD oldMode = 0;
+            if (!SetThreadErrorMode(SEM_FAILCRITICALERRORS, &oldMode))
+                throw std::runtime_error("Could not suppress drive error dialogs.");
+            std::vector<GalaxyDrive> drives = sample.empty() ? galaxyLocalDrives() :
+                std::vector<GalaxyDrive>{{sample, 0, 0, true}};
+            if (!SetThreadErrorMode(oldMode, nullptr))
+                throw std::runtime_error("Could not restore the drive error mode.");
+            std::wstring directory = sample.empty() ? galaxyIndexDirectory() : L"";
+            std::vector<ScanTask> tasks;
+            for (const GalaxyDrive& drive : drives) {
+                if (!drive.ready) continue;
+                tasks.push_back({shared, sample, sample.empty() ? galaxyIndexPath(directory, drive) : L"",
+                                 drive, drive.arm, tasks.size(), 0, !sample.empty()});
+            }
+            if (tasks.empty()) throw std::runtime_error("No local drives are ready for File Galaxy.");
+            shared->remaining = tasks.size();
+            shared->drives.resize(8);
+            for (const ScanTask& value : tasks) {
+                std::unique_ptr<ScanTask> task(new ScanTask(value));
+                task->driveCount = tasks.size();
+                HANDLE worker = CreateThread(nullptr, 0, scanThread, task.get(), 0, nullptr);
+                if (!worker) galaxyError("Could not start a File Galaxy index reader.");
+                task.release();
+                CloseHandle(worker);
+            }
+        } catch (const std::runtime_error& error) {
+            galaxyError(error.what());
         }
     }
 
@@ -128,12 +163,24 @@ float clouds(vec2 p) {
 void main() {
     vec2 p = (uv - 0.5) * vec2(res.x / res.y, 1.0);
     float core = exp(-length(p * vec2(1.7, 3.0)) * 3.0);
+    float lensRadius = length(p * vec2(1.0, 1.7));
+    float lensInfluence = 1.0 - smoothstep(0.04, 0.34, lensRadius);
+    float lensAngle = lensInfluence * lensInfluence * (0.035 + 0.025 * sin(time * 0.22));
+    float lc = cos(lensAngle), ls = sin(lensAngle);
+    vec2 lensed = vec2(lc * p.x - ls * p.y, ls * p.x + lc * p.y);
     vec2 drift = vec2(time * 0.0015, -time * 0.0007);
-    float haze = clouds(p * 3.0 + drift);
-    float dust = smoothstep(0.3, 0.72, clouds(p * 4.5 + vec2(8.0, 2.0) - drift));
+    float haze = clouds(lensed * 3.0 + drift);
+    float dust = smoothstep(0.3, 0.72, clouds(lensed * 4.5 + vec2(8.0, 2.0) - drift));
     vec3 space = vec3(0.017, 0.022, 0.055) + haze * vec3(0.045, 0.05, 0.105);
     space += dust * vec3(0.085, 0.042, 0.10);
-    col = vec4(space + core * vec3(0.13, 0.08, 0.12), 1.0);
+    space += core * vec3(0.13, 0.08, 0.12);
+    float horizon = 1.0 - smoothstep(0.035, 0.065, lensRadius);
+    float ring = exp(-pow((lensRadius - 0.072) / 0.012, 2.0));
+    float halo = exp(-pow((lensRadius - 0.085) / 0.028, 2.0));
+    float orbit = 0.78 + 0.22 * sin(atan(p.y * 1.7, p.x) - time * 0.45);
+    space *= 1.0 - horizon * 0.55;
+    space += (ring * vec3(0.11, 0.065, 0.032) + halo * vec3(0.035, 0.025, 0.055)) * orbit;
+    col = vec4(space, 1.0);
 })";
         static const char* vertex = R"(#version 450 core
 layout(location=0) in vec2 position;
@@ -143,9 +190,13 @@ layout(location=3) in float phase;
 uniform vec2 res; uniform float time; uniform float exposure;
 out float colorKey; out float light;
 void main() {
-    float a = time * 0.025;
+    float a = time * -0.025;
     float c = cos(a), s = sin(a);
     vec2 p = vec2(c * position.x - s * position.y, s * position.x + c * position.y);
+    float lensRadius = length(p * vec2(1.0, 1.7));
+    float frameDrag = 0.018 * exp(-lensRadius * 10.0) * sin(time * 0.35);
+    float lc = cos(frameDrag), ls = sin(frameDrag);
+    p = vec2(lc * p.x - ls * p.y, ls * p.x + lc * p.y);
     p = vec2(p.x, p.y * 0.58) * 1.45;
     p.x /= res.x / res.y;
     gl_Position = vec4(p, 0.0, 1.0);

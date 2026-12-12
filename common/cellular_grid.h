@@ -68,6 +68,7 @@ struct CellularGrid : Viz {
         previous = t;
         elapsed += dt;
         if (resetSeconds() > 0.0 && elapsed >= resetSeconds()) {
+            initial = initialState();
             uploadInitial();
             elapsed = 0.0;
             accumulated = 0.0;

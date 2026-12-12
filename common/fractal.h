@@ -42,7 +42,7 @@ struct FractalViz : FragViz {
         glUniform1f(glGetUniformLocation(prog, "time"), (float)t);
         glUniform2d(glGetUniformLocation(prog, "center"), x, y);
         glUniform1d(glGetUniformLocation(prog, "scale"), s);
-        int iters = baseIter + (int)(70.0 * std::max(0.0, std::log2(zoomOut / s)));
-        glUniform1i(glGetUniformLocation(prog, "maxIter"), std::min(iters, 3000));
+        int iters = baseIter + (int)(60.0 * std::max(0.0, std::log2(zoomOut / s)));
+        glUniform1i(glGetUniformLocation(prog, "maxIter"), std::min(iters, 2000));
     }
 };

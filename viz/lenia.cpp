@@ -1,8 +1,20 @@
 #include "cellular_grid.h"
 #include <cmath>
+#include <cstdint>
 #include <random>
+#include <windows.h>
 
 const char* g_vizName = "Lenia";
+
+namespace {
+uint32_t seedValue() {
+    static uint32_t sequence = 0;
+    LARGE_INTEGER ticks = {};
+    QueryPerformanceCounter(&ticks);
+    return uint32_t(ticks.QuadPart) ^ uint32_t(GetTickCount64()) ^
+           uint32_t(GetCurrentThreadId()) ^ (++sequence * 0x9e3779b9u);
+}
+}
 
 struct Lenia : CellularGrid {
     static constexpr int radius = 10;
@@ -13,14 +25,16 @@ struct Lenia : CellularGrid {
     double resetSeconds() const override { return 150.0; }
     bool smoothDisplay() const override { return true; }
     std::vector<float> initialState() const override {
-        std::mt19937 rng(7321);
+        std::seed_seq seed{seedValue(), seedValue()};
+        std::mt19937 rng(seed);
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
         std::vector<float> result(gridWidth() * gridHeight(), 0.0f);
-        for (int i = 0; i < 10; ++i) {
+        std::uniform_int_distribution<int> organismCount(8, 14);
+        for (int i = 0, count = organismCount(rng); i < count; ++i) {
             float cx = 10.0f + unit(rng) * (gridWidth() - 20);
             float cy = 10.0f + unit(rng) * (gridHeight() - 20);
-            float amp = 0.5f + unit(rng) * 0.5f;
-            float r = 3.0f + unit(rng) * 3.0f;
+            float amp = 0.42f + unit(rng) * 0.58f;
+            float r = 2.8f + unit(rng) * 4.2f;
             for (int y = 0; y < gridHeight(); ++y)
                 for (int x = 0; x < gridWidth(); ++x) {
                     float dx = x - cx, dy = y - cy;

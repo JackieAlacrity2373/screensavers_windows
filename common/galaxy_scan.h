@@ -39,12 +39,34 @@ inline GalaxyStar galaxyStar(uint64_t folder, uint64_t file, int arm, uint64_t b
     const float pi = 3.14159265358979323846f;
     float base = 0.06f + 0.84f * std::pow(galaxyRandom(folder + 11), 1.3f);
     float radius = std::max(0.035f, std::min(0.98f, base + (galaxyRandom(file + 17) - 0.5f) * 0.16f));
-    float angle = arm * (2.0f * pi / 4.0f) + radius * 4.7f +
-                  (galaxyRandom(folder + 23) - 0.5f) * 0.23f +
-                  (galaxyRandom(file + 29) - 0.5f) * 0.34f;
+    float angle = arm * (2.0f * pi / 8.0f) + radius * 4.7f +
+                  (galaxyRandom(folder + 23) - 0.5f) * 0.16f +
+                  (galaxyRandom(file + 29) - 0.5f) * 0.20f;
     return {radius * std::cos(angle), radius * std::sin(angle),
             0.6f + galaxyRandom(file + 31), 0.5f,
             galaxyRandom(file + 41) * 2.0f * pi, bytes};
+}
+
+inline void layoutGalaxyStars(std::vector<GalaxyStar>& stars, unsigned indexedArm,
+                              size_t driveIndex, size_t driveCount) {
+    const double pi = 3.14159265358979323846;
+    double angle = 2.0 * pi * (double(driveIndex) / double(std::max<size_t>(2, driveCount)) -
+                               double(indexedArm) / 8.0);
+    float c = float(std::cos(angle)), s = float(std::sin(angle));
+    size_t count = stars.size();
+    if (driveCount == 1) stars.reserve(count * 2);
+    for (size_t i = 0; i < count; ++i) {
+        GalaxyStar& star = stars[i];
+        float x = star.x, y = star.y;
+        star.x = c * x - s * y;
+        star.y = s * x + c * y;
+        if (driveCount == 1) {
+            GalaxyStar mirror = star;
+            mirror.x = -mirror.x;
+            mirror.y = -mirror.y;
+            stars.push_back(mirror);
+        }
+    }
 }
 
 inline uint64_t galaxyFileSize(const WIN32_FIND_DATAW& entry) {
@@ -68,8 +90,9 @@ inline void colorGalaxyBySize(std::vector<GalaxyStar>& stars) {
 
 template <typename Publish>
 GalaxyScanResult scanGalaxy(const std::vector<std::wstring>& roots, size_t maxFiles,
-                            size_t maxDirectories, Publish publish) {
-    struct Folder { std::wstring path; uint64_t hash; int depth, arm; };
+                            size_t maxDirectories, Publish publish, int firstArm = 0,
+                            const std::wstring& excludedDirectory = L"") {
+    struct Folder { std::wstring path; uint64_t hash; int arm; };
     std::vector<std::deque<Folder>> queues(roots.size());
     size_t queued = 0;
     for (size_t i = 0; i < roots.size() && queued < maxDirectories; ++i) {
@@ -77,7 +100,7 @@ GalaxyScanResult scanGalaxy(const std::vector<std::wstring>& roots, size_t maxFi
         if (root.empty()) continue;
         if (root.back() != L'\\') root += L'\\';
         uint64_t hash = galaxyHash(14695981039346656037ULL, root.c_str());
-        queues[i].push_back({root, hash, 0, 0});
+        queues[i].push_back({root, hash, firstArm + int(i)});
         ++queued;
     }
     GalaxyScanResult result;
@@ -97,6 +120,7 @@ GalaxyScanResult scanGalaxy(const std::vector<std::wstring>& roots, size_t maxFi
                 if (GetLastError() != ERROR_FILE_NOT_FOUND) ++result.errors;
                 continue;
             }
+            struct CloseFind { HANDLE handle; ~CloseFind() { FindClose(handle); } } close{find};
             std::vector<GalaxyStar> batch;
             DWORD error = ERROR_NO_MORE_FILES;
             do {
@@ -104,19 +128,20 @@ GalaxyScanResult scanGalaxy(const std::vector<std::wstring>& roots, size_t maxFi
                     std::wcscmp(entry.cFileName, L"..") == 0) continue;
                 uint64_t hash = galaxyHash(folder.hash, entry.cFileName);
                 if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                    if (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+                    std::wstring child = folder.path + entry.cFileName + L'\\';
+                    if ((entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+                        (!excludedDirectory.empty() && _wcsicmp(child.c_str(), excludedDirectory.c_str()) == 0)) {
                         ++result.skippedDirectories;
                     } else if (queued < maxDirectories) {
-                        int arm = folder.depth == 0 ? int(hash % 4) : folder.arm;
-                        queue.push_back({folder.path + entry.cFileName + L'\\', hash, folder.depth + 1, arm});
+                        queue.push_back({std::move(child), hash, folder.arm});
                         ++queued;
                     } else {
                         ++result.skippedDirectories;
                     }
                 } else {
-                    int arm = folder.depth == 0 ? int(hash % 4) : folder.arm;
-                    batch.push_back(galaxyStar(folder.hash, hash, arm, galaxyFileSize(entry)));
+                    batch.push_back(galaxyStar(folder.hash, hash, folder.arm, galaxyFileSize(entry)));
                     ++result.files;
+                    if (batch.size() == 1024) { publish(batch); batch.clear(); }
                     if (result.files >= maxFiles) {
                         result.fileLimitReached = true;
                         break;
@@ -124,7 +149,6 @@ GalaxyScanResult scanGalaxy(const std::vector<std::wstring>& roots, size_t maxFi
                 }
             } while (FindNextFileW(find, &entry) || ((error = GetLastError()), false));
             if (error != ERROR_NO_MORE_FILES) ++result.errors;
-            FindClose(find);
             if (!batch.empty()) publish(batch);
         }
     }

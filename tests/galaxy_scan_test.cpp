@@ -1,4 +1,4 @@
-#include "galaxy_scan.h"
+#include "galaxy_index.h"
 #include <cassert>
 
 int main() {
@@ -67,6 +67,103 @@ int main() {
 
     result = scanGalaxy({root + L"\\does-not-exist"}, 20, 100, publish);
     assert(result.errors == 1 && result.files == 0);
+
+    std::wstring privateFile = root + L"\\private-galaxy-fixture-name.txt";
+    HANDLE privateHandle = CreateFileW(privateFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    assert(privateHandle != INVALID_HANDLE_VALUE && CloseHandle(privateHandle));
+    stars.clear();
+    result = scanGalaxy({root}, 20, 100, publish, 2, root + L"\\1\\");
+    assert(result.files == 5 && result.skippedDirectories == 1);
+    std::vector<GalaxyDrive> assignments = {{L"C:\\", 0, 0, true}, {L"H:\\", 0, 0, true},
+                                             {L"I:\\", 0, 0, false}, {L"K:\\", 0, 0, true}};
+    galaxyAssignArms(assignments);
+    assert(assignments[0].arm == 0 && assignments[1].arm == 5);
+    assert(assignments[2].arm == 8 && assignments[3].arm == 1);
+    assignments.erase(assignments.begin());
+    galaxyAssignArms(assignments);
+    assert(assignments[0].arm == 5 && assignments[1].arm == 8);
+    std::vector<GalaxyDrive> manyDrives;
+    for (wchar_t letter = L'C'; letter <= L'J'; ++letter)
+        manyDrives.push_back({std::wstring(1, letter) + L":\\", 0, 0, true});
+    manyDrives.push_back({L"K:\\", 0, 0, false});
+    galaxyAssignArms(manyDrives);
+    assert(manyDrives.back().arm == 8);
+    manyDrives.back().ready = true;
+    bool tooMany = false;
+    try { galaxyAssignArms(manyDrives); }
+    catch (const std::runtime_error&) { tooMany = true; }
+    assert(tooMany);
+    GalaxyStar a = galaxyStar(123, 456, 0, 789);
+    for (int arm = 0; arm < 8; ++arm) {
+        GalaxyStar b = galaxyStar(123, 456, arm, 789);
+        float angle = arm * 3.14159265358979323846f / 4.0f;
+        assert(std::abs(b.x - (a.x * std::cos(angle) - a.y * std::sin(angle))) < 0.00001f);
+        assert(std::abs(b.y - (a.x * std::sin(angle) + a.y * std::cos(angle))) < 0.00001f);
+    }
+    for (size_t driveCount = 1; driveCount <= 8; ++driveCount) {
+        for (size_t driveIndex = 0; driveIndex < driveCount; ++driveIndex) {
+            for (unsigned indexedArm = 0; indexedArm < 8; ++indexedArm) {
+                GalaxyStar original = galaxyStar(123, 456, indexedArm, 789);
+                std::vector<GalaxyStar> layout{original};
+                layoutGalaxyStars(layout, indexedArm, driveIndex, driveCount);
+                float angle = float(2.0 * 3.14159265358979323846 * driveIndex / std::max<size_t>(2, driveCount));
+                assert(std::abs(layout[0].x - (a.x * std::cos(angle) - a.y * std::sin(angle))) < 0.00001f);
+                assert(std::abs(layout[0].y - (a.x * std::sin(angle) + a.y * std::cos(angle))) < 0.00001f);
+                assert(layout[0].bytes == original.bytes && layout[0].phase == original.phase);
+                assert(layout.size() == (driveCount == 1 ? 2 : 1));
+                if (driveCount == 1) {
+                    assert(layout[1].x == -layout[0].x && layout[1].y == -layout[0].y);
+                    assert(layout[1].bytes == original.bytes && layout[1].phase == original.phase);
+                }
+            }
+        }
+    }
+
+    std::wstring indexPath = root + L"\\test.gidx";
+    GalaxyDrive drive{L"C:\\", 2, 12345, true};
+    {
+        GalaxyIndexWriter writer(indexPath);
+        writer.append(stars);
+        writer.finish(drive, result);
+    }
+    GalaxyIndexHeader header;
+    std::vector<GalaxyStar> loaded;
+    assert(loadGalaxyIndex(indexPath, drive, 2, loaded, header));
+    assert(header.files == 5 && header.skippedDirectories == 1 && loaded.size() == 2);
+    assert(loadGalaxyIndex(indexPath, drive, 100, loaded, header));
+    assert(loaded.size() == stars.size());
+    for (size_t i = 0; i < stars.size(); ++i) {
+        assert(loaded[i].x == stars[i].x && loaded[i].y == stars[i].y);
+        assert(loaded[i].bytes == stars[i].bytes);
+    }
+    FILE* raw = _wfopen(indexPath.c_str(), L"rb");
+    assert(raw);
+    std::vector<char> bytes(sizeof(GalaxyIndexHeader) + stars.size() * sizeof(GalaxyIndexStar));
+    assert(std::fread(bytes.data(), 1, bytes.size(), raw) == bytes.size());
+    assert(std::fclose(raw) == 0);
+    const char name[] = "private-galaxy-fixture-name.txt";
+    assert(std::search(bytes.begin(), bytes.end(), name, name + sizeof(name) - 1) == bytes.end());
+    const wchar_t wideName[] = L"private-galaxy-fixture-name.txt";
+    const char* wideBytes = reinterpret_cast<const char*>(wideName);
+    assert(std::search(bytes.begin(), bytes.end(), wideBytes, wideBytes + sizeof(wideName) - sizeof(wchar_t)) == bytes.end());
+    bool rejected = false;
+    try {
+        GalaxyDrive other = drive;
+        ++other.serial;
+        loadGalaxyIndex(indexPath, other, 100, loaded, header);
+    } catch (const std::runtime_error&) { rejected = true; }
+    assert(rejected);
+    HANDLE index = CreateFileW(indexPath.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    assert(index != INVALID_HANDLE_VALUE);
+    assert(SetEndOfFile(index));
+    assert(CloseHandle(index));
+    rejected = false;
+    try { loadGalaxyIndex(indexPath, drive, 100, loaded, header); }
+    catch (const std::runtime_error&) { rejected = true; }
+    assert(rejected);
+    assert(DeleteFileW(indexPath.c_str()));
+    assert(!loadGalaxyIndex(indexPath, drive, 100, loaded, header));
+    assert(DeleteFileW(privateFile.c_str()));
 
     for (int d = 0; d < 3; ++d) {
         std::wstring folder = root + L"\\" + std::to_wstring(d);

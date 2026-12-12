@@ -21,3 +21,8 @@ Get-ChildItem "$root\viz\*.cpp" | Where-Object { !$Only -or $Only -contains $_.B
         $_.FullName "$root\common\main.cpp" "$root\build\glad.o" -o $out $extra -lopengl32 -lgdi32 -luser32 -lshell32
     if ($LASTEXITCODE) { throw "build failed: $($_.Name)" }
 }
+if (!$Only -or $Only -contains 'galaxy') {
+    Write-Host "Building galaxy-index"
+    & g++ -std=c++17 -O2 -static -I"$root\common" "$root\tools\galaxy_index.cpp" -o "$root\build\galaxy-index.exe"
+    if ($LASTEXITCODE) { throw "build failed: galaxy-index" }
+}

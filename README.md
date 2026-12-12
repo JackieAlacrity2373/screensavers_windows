@@ -52,8 +52,8 @@ If Desktop Black Hole, Penrose Tiling or Hexagon Frost is present, the carousel
 captures the virtual desktop once before its windows appear. This snapshot is
 shared only in memory with those visualizers and is not saved or uploaded.
 Windows previews use a synthetic image.
-File Galaxy scans accessible drives when selected, as described below, and
-starts a new scan if selected again.
+File Galaxy loads its locally generated drive indexes when selected, as described
+below; refreshing the indexes is a separate manual step.
 The carousel does not support the `/shot` test mode; individual savers do.
 
 Generated binaries, captures outside the curated preview gallery, local editor
@@ -235,20 +235,40 @@ conditions keeps running.
 
 ## File Galaxy
 
-File Galaxy scans accessible drive trees in the background. Each sampled file
-becomes one star; directory branches determine the spiral arms and clusters.
-Colors represent file size relative to the sampled files on the same drive:
+File Galaxy spaces its spiral arms evenly around the core for the ready local
+drives detected when it starts. With two to eight drives, each drive gets one
+arm. A single drive is mirrored through the core to create two opposite arms.
+Unavailable and network drives do not count; a ready drive with a missing index
+leaves its arm empty. More than eight ready local drives require disconnecting
+drives before indexing.
+
+Indexes retain stable slots for drive letters C: through J:, while other letters
+use remaining slots. Rebuild the affected index if its slot changes.
+
+Build the screensaver and indexer with `.\build.ps1 -Only @('galaxy')`, then
+run `.\build\galaxy-index.exe` to scan accessible local drives. Run it again
+to refresh the index after files change. Indexing can take substantial time and
+disk space; it skips directory reparse points, the index directory itself, and
+inaccessible locations. The console reports counts of files, skipped
+directories and errors per drive; errors mean that drive's index is incomplete.
+The index is replaced one drive at a time after that drive has been scanned.
+
+Each indexed file contributes derived star data; to keep the display responsive,
+the screensaver renders at most 7,500 sampled stars per drive, mirrored for a
+single drive. Directory branches form clusters. Colors represent file size
+relative to the displayed sample on the same drive:
 smaller files are warm red-orange, larger ones blue-white, like smaller and
 larger main-sequence stars. Equal sizes share a color; if all sizes are equal,
-they use the middle color. Stars appear in the middle color while their drive
-is still being scanned. Stellar color also depends on age and temperature, so
-this is an illustrative mapping, not a rule for every real star.
+they use the middle color. Stellar color also depends on age and temperature,
+so this is an illustrative mapping, not a rule for every real star.
 
-Names and paths influence the layout, but are never shown or saved, and file
-contents are not opened. To limit I/O and memory use, the scan divides limits
-of 60,000 files and 50,000 directories among the drives. It skips directory
-reparse points, inaccessible locations and entries beyond those limits.
-Removable and network drives may be accessed. Diagnostic counts, but not
+Indexes are stored in `%LOCALAPPDATA%\LiquidVisualizer\.galaxy-index`, outside
+the repository. `.galaxy-index` directories are also ignored by Git if placed
+inside a checkout. Names and paths affect star positions, but the index contains
+only derived positions, sizes and scan counts; file contents are never opened.
+The index is not encrypted, and derived data can still reveal information about
+your files. The program does not upload it, but local backup or sync software
+may copy it. Delete the index directory to remove it. Diagnostic counts, not
 paths or names, are sent to the Windows debugger.
 
 The `practice-galaxy` directory contains 960 empty test files. To test only
@@ -268,8 +288,9 @@ try {
 }
 ```
 
-Without that environment variable, the screensaver scans all drive roots.
-The same override also applies to the Windows preview and `/shot` mode.
+Without that environment variable, the screensaver loads the local indexes.
+The same override also applies to the Windows preview and `/shot` mode; it
+scans the specified test tree in memory without saving an index.
 
 ## Archived ideas
 

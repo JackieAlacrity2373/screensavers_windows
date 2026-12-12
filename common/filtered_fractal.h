@@ -48,7 +48,7 @@ void main() {
 
     void frame(double t, int w, int h) override {
         if (w <= 0 || h <= 0) return;
-        int rw = std::max(1, w / 2), rh = std::max(1, h / 2);
+        int rw = std::max(1, w * 3 / 4), rh = std::max(1, h * 3 / 4);
         glBindFramebuffer(GL_FRAMEBUFFER, target);
         if (rw != renderW || rh != renderH) {
             renderW = rw; renderH = rh;

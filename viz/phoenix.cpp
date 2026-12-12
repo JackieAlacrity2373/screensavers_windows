@@ -1,4 +1,4 @@
-#include "fractal.h"
+#include "filtered_fractal.h"
 const char* g_vizName = "Phoenix Fractal";
 
 namespace {
@@ -17,7 +17,7 @@ double phoenixTime(double t) {
 }
 }
 
-struct V : FractalViz {
+struct V : FilteredFractal<FractalViz> {
     V() { baseIter = 200; }
     void view(double t, double& x, double& y, double& s) override { x = 0; y = 0; s = 2.8 + 0.6 * std::sin(t * 0.05); }
     void setUniforms(double t, int w, int h) override {
@@ -31,13 +31,13 @@ void main() {
     // Phoenix map: z' = z^2 + c.x + c.y * zprev
     vec2 c = vec2(0.5667 + 0.04 * sin(time * 0.2), -0.5 + 0.05 * cos(time * 0.15));
     int i = 0;
-    for (; i < 200; i++) {
+    for (; i < 160; i++) {
         vec2 z2 = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y);
         vec2 n = z2 + vec2(c.x, 0) + c.y * zp;
         zp = z; z = n;
         if (dot(z, z) > 64.0) break;
     }
-    if (i >= 200) { col = vec4(0.06, 0.015, 0.09, 1); return; }
+    if (i >= 160) { col = vec4(0.06, 0.015, 0.09, 1); return; }
     float mu = float(i) + 1.0 - log2(max(log2(dot(z, z)) * 0.5, 1e-4));
     float band = 1.0 - exp(-max(mu, 0.0) * 0.12);
     col = vec4(colorRamp(band, vec3(0.10, 0.025, 0.18), vec3(0.38, 0.05, 0.28),

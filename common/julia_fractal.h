@@ -2,7 +2,7 @@
 #include "fractal.h"
 
 struct JuliaFractal : FractalViz {
-    JuliaFractal() { zoomOut = 3.2; zoomIn = 1.6; period = 120; baseIter = 300; cx = 0; cy = 0; }
+    JuliaFractal() { zoomOut = 3.2; zoomIn = 1.6; period = 120; baseIter = 260; cx = 0; cy = 0; }
     virtual double parameterTime(double t) const { return t; }
     virtual bool detailedColors() const { return false; }
     void setUniforms(double t, int w, int h) override {
